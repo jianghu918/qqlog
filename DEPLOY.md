@@ -11,7 +11,10 @@
 # 1. 安装依赖
 pip install fastapi uvicorn jinja2 pyyaml fastmcp pysqlcipher3
 
-# 2. 修改配置
+# 2. 创建配置文件
+# 复制配置模板到项目根目录：
+cp config.yaml.example config.yaml
+
 # 编辑 config.yaml，填入：
 #   - db_path: QQ 数据库目录路径
 #   - db_key: 16位数据库密钥
