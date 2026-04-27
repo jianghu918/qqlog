@@ -20,10 +20,10 @@ cp config.yaml.example config.yaml
 #   - db_key: 16位数据库密钥
 
 # 3. 启动服务
-python -m qqlog --port 5042
+python -m qqlog --port 5040
 
 # 4. 访问
-# http://127.0.0.1:5042
+# http://127.0.0.1:5040
 ```
 
 ## 获取数据库密钥
@@ -42,7 +42,7 @@ E:\Documents\Tencent Files\{QQ号}\nt_qq\nt_db\
 ```yaml
 server:
   host: "127.0.0.1"
-  port: 5042
+  port: 5040
 
 database:
   db_path: "/mnt/e/Documents/Tencent Files/148453034/nt_qq/nt_db"
@@ -50,4 +50,69 @@ database:
 
 ui:
   primary_color: "#12B7F5"
+```
+
+## MCP 配置（Hermes 集成）
+
+### 1. 启动 MCP 服务
+
+```bash
+python -m qqlog --mcp
+```
+
+或使用 stdio 模式（推荐）：
+
+```bash
+python -m qqlog --mcp --stdio
+```
+
+### 2. 在 Hermes 中配置
+
+编辑 `~/.hermes/config.yaml`，添加 MCP 服务器：
+
+**方式一：HTTP 模式**
+
+```yaml
+mcp_servers:
+  qqlog:
+    url: "http://127.0.0.1:5040/mcp"
+    timeout: 60
+```
+
+**方式二：Stdio 模式（推荐）**
+
+```yaml
+mcp_servers:
+  qqlog:
+    command: "python"
+    args: ["-m", "qqlog", "--mcp"]
+    timeout: 60
+```
+
+### 3. 重启 Hermes
+
+```bash
+hermes
+```
+
+### 4. 可用工具
+
+MCP 服务启动后，Hermes 可调用以下工具：
+
+| 工具 | 说明 |
+|------|------|
+| `mcp_qqlog_get_contacts` | 获取联系人列表 |
+| `mcp_qqlog_get_messages` | 获取聊天记录 |
+| `mcp_qqlog_search_messages` | 搜索消息 |
+| `mcp_qqlog_get_group_members` | 获取群成员列表 |
+| `mcp_qqlog_get_recent_chats` | 获取最近活跃聊天 |
+
+### 示例用法
+
+在 Hermes 中：
+
+```
+查看我最近的QQ聊天记录
+搜索包含"项目"的消息
+获取群聊123456的成员列表
 ```
