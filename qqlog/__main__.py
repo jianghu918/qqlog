@@ -29,6 +29,7 @@ def main():
     )
     
     parser.add_argument('--mcp', action='store_true', help='启动 MCP 服务模式')
+    parser.add_argument('--web', action='store_true', help='启动 Web 服务')
     parser.add_argument('--host', default=None, help='监听地址')
     parser.add_argument('--port', '-p', type=int, default=None, help='监听端口')
     parser.add_argument('--config', '-c', default=None, help='配置文件路径')
@@ -44,14 +45,36 @@ def main():
     host = args.host or config.host
     port = args.port or config.port
     
-    if args.mcp:
-        # MCP 模式
-        print(f"启动 QQLog MCP 服务...")
+    # 默认同时启动 Web + MCP（无参数时）
+    run_web = args.web or (not args.mcp)
+    run_mcp = args.mcp or (not args.web)
+    
+    if run_mcp and not run_web:
+        # 仅 MCP 模式（stdio）
+        print(f"启动 QQLog MCP 服务 (stdio)...")
         from qqlog.api.mcp_server import init_mcp
         mcp = init_mcp(args.config)
         mcp.run()
+    elif run_web and run_mcp:
+        # Web + MCP 模式（HTTP）
+        print(f"启动 QQLog 服务...")
+        print(f"  Web: http://{host}:{port}")
+        print(f"  MCP: http://{host}:{port}/mcp")
+        print(f"按 Ctrl+C 停止")
+        
+        import uvicorn
+        from qqlog.api.app import init_app
+        
+        app = init_app(args.config)
+        
+        # 挂载 MCP 到 /mcp 路径
+        from qqlog.api.mcp_server import init_mcp
+        mcp = init_mcp(args.config)
+        app.mount("/mcp", mcp.http_app())
+        
+        uvicorn.run(app, host=host, port=port, log_level="info")
     else:
-        # Web 模式
+        # 仅 Web 模式
         print(f"启动 QQLog Web 服务...")
         print(f"地址: http://{host}:{port}")
         print(f"按 Ctrl+C 停止")

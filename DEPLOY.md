@@ -22,6 +22,14 @@ cp config.yaml.example config.yaml
 # 3. 启动服务
 python -m qqlog --port 5040
 
+# 默认同时启动 Web + MCP 服务：
+#   Web 界面: http://127.0.0.1:5040
+#   MCP 接口: http://127.0.0.1:5040/mcp
+
+# 也可以单独启动：
+python -m qqlog --web --port 5040     # 仅 Web
+python -m qqlog --mcp                  # 仅 MCP (stdio 模式)
+
 # 4. 访问
 # http://127.0.0.1:5040
 ```
@@ -54,38 +62,21 @@ ui:
 
 ## MCP 配置（Hermes 集成）
 
-### 1. 启动 MCP 服务
+### 1. 启动 QQLog（默认包含 MCP）
 
 ```bash
-python -m qqlog --mcp
-```
-
-或使用 stdio 模式（推荐）：
-
-```bash
-python -m qqlog --mcp --stdio
+python -m qqlog --port 5040
+# MCP 接口自动在 http://127.0.0.1:5040/mcp
 ```
 
 ### 2. 在 Hermes 中配置
 
-编辑 `~/.hermes/config.yaml`，添加 MCP 服务器：
-
-**方式一：HTTP 模式**
+编辑 `~/.hermes/config.yaml`：
 
 ```yaml
 mcp_servers:
   qqlog:
     url: "http://127.0.0.1:5040/mcp"
-    timeout: 60
-```
-
-**方式二：Stdio 模式（推荐）**
-
-```yaml
-mcp_servers:
-  qqlog:
-    command: "python"
-    args: ["-m", "qqlog", "--mcp"]
     timeout: 60
 ```
 
