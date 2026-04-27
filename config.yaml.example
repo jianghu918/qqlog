@@ -1,0 +1,10 @@
+server:
+  host: "127.0.0.1"
+  port: 5042
+
+database:
+  db_path: "/path/to/nt_db"
+  db_key: "your_16_char_key_here"
+
+ui:
+  primary_color: "#12B7F5"

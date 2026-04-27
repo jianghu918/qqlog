@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QQLog - 聊天记录查看</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#12B7F5',
+                        'primary-dark': '#0099D8',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        [x-cloak] { display: none !important; }
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: #f1f1f1; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 3px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #a1a1a1; }
+    </style>
+</head>
+<body class="bg-gray-50 h-screen flex flex-col overflow-hidden">
+    <!-- 顶部导航 -->
+    <header class="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between flex-shrink-0">
+        <div class="flex items-center space-x-3">
+            <div class="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                </svg>
+            </div>
+            <h1 class="text-xl font-semibold text-gray-800">QQLog</h1>
+        </div>
+        <div class="flex items-center space-x-4">
+            <!-- 搜索框 -->
+            <div class="relative">
+                <input type="text" id="searchInput" placeholder="搜索消息..." 
+                    class="w-64 pl-10 pr-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                <svg class="w-5 h-5 text-gray-400 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                </svg>
+            </div>
+            <!-- 设置按钮 -->
+            <a href="/settings" class="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                </svg>
+            </a>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <div class="flex flex-1 overflow-hidden">
+        <!-- 左侧边栏 - 联系人列表 -->
+        <aside class="w-80 bg-white border-r border-gray-200 flex flex-col flex-shrink-0">
+            <!-- 标签页切换 -->
+            <div class="flex border-b border-gray-200">
+                <button id="tabPrivate" onclick="switchTab('private')" 
+                    class="flex-1 py-3 text-sm font-medium text-primary border-b-2 border-primary">
+                    私聊
+                </button>
+                <button id="tabGroup" onclick="switchTab('group')" 
+                    class="flex-1 py-3 text-sm font-medium text-gray-500 hover:text-gray-700 border-b-2 border-transparent">
+                    群聊
+                </button>
+            </div>
+            
+            <!-- 联系人列表 -->
+            <div id="contactList" class="flex-1 overflow-y-auto scrollbar-thin">
+                <!-- 加载中 -->
+                <div id="loadingContacts" class="flex items-center justify-center py-8">
+                    <div class="animate-spin rounded-full h-6 w-6 border-b-2 border-primary"></div>
+                </div>
+                <!-- 空状态 -->
+                <div id="emptyContacts" class="hidden flex-col items-center justify-center py-16 text-gray-400">
+                    <svg class="w-16 h-16 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                    </svg>
+                    <p>暂无聊天记录</p>
+                </div>
+                <!-- 联系人项目 -->
+                <div id="contacts" class="hidden"></div>
+            </div>
+        </aside>
+
+        <!-- 右侧内容区 - 欢迎/聊天 -->
+        <main class="flex-1 flex flex-col bg-gray-50 overflow-hidden">
+            <!-- 欢迎页面 -->
+            <div id="welcomeView" class="flex-1 flex flex-col items-center justify-center text-gray-400">
+                <div class="w-24 h-24 bg-gray-200 rounded-full flex items-center justify-center mb-6">
+                    <svg class="w-12 h-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                    </svg>
+                </div>
+                <h2 class="text-xl font-medium text-gray-600 mb-2">QQLog</h2>
+                <p class="text-sm">选择左侧联系人查看聊天记录</p>
+            </div>
+
+            <!-- 搜索结果页面 -->
+            <div id="searchView" class="hidden flex-1 flex flex-col overflow-hidden">
+                <div class="bg-white border-b border-gray-200 px-6 py-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h2 class="text-lg font-medium text-gray-800">搜索结果</h2>
+                            <p id="searchQuery" class="text-sm text-gray-500"></p>
+                        </div>
+                        <button onclick="closeSearch()" class="text-gray-400 hover:text-gray-600">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                <div id="searchResults" class="flex-1 overflow-y-auto p-6 space-y-4"></div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let currentType = 'private';
+        let contactsData = [];
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            loadContacts();
+            
+            // 搜索回车事件
+            document.getElementById('searchInput').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    doSearch();
+                }
+            });
+        });
+
+        // 切换标签
+        function switchTab(type) {
+            currentType = type;
+            
+            // 更新标签样式
+            document.getElementById('tabPrivate').className = type === 'private' 
+                ? 'flex-1 py-3 text-sm font-medium text-primary border-b-2 border-primary'
+                : 'flex-1 py-3 text-sm font-medium text-gray-500 hover:text-gray-700 border-b-2 border-transparent';
+            document.getElementById('tabGroup').className = type === 'group'
+                ? 'flex-1 py-3 text-sm font-medium text-primary border-b-2 border-primary'
+                : 'flex-1 py-3 text-sm font-medium text-gray-500 hover:text-gray-700 border-b-2 border-transparent';
+            
+            renderContacts();
+        }
+
+        // 加载联系人
+        async function loadContacts() {
+            try {
+                const res = await fetch('/api/contacts');
+                const json = await res.json();
+                
+                if (json.success) {
+                    contactsData = json.data;
+                    renderContacts();
+                } else {
+                    showError('加载失败');
+                }
+            } catch (err) {
+                console.error(err);
+                showError('加载失败，请检查配置');
+            } finally {
+                document.getElementById('loadingContacts').classList.add('hidden');
+            }
+        }
+
+        // 渲染联系人列表
+        function renderContacts() {
+            const filtered = contactsData.filter(c => c.type === currentType);
+            const container = document.getElementById('contacts');
+            
+            if (filtered.length === 0) {
+                document.getElementById('emptyContacts').classList.remove('hidden');
+                document.getElementById('emptyContacts').classList.add('flex');
+                container.classList.add('hidden');
+                return;
+            }
+            
+            document.getElementById('emptyContacts').classList.add('hidden');
+            document.getElementById('emptyContacts').classList.remove('flex');
+            container.classList.remove('hidden');
+            
+            container.innerHTML = filtered.map(c => `
+                <a href="/chat/${c.id}?type=${c.type}" 
+                   class="flex items-center px-4 py-3 hover:bg-gray-50 transition-colors border-b border-gray-100">
+                    <div class="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-primary-dark flex items-center justify-center text-white font-medium flex-shrink-0">
+                        ${c.name.charAt(0).toUpperCase()}
+                    </div>
+                    <div class="ml-3 flex-1 min-w-0">
+                        <div class="flex items-center justify-between">
+                            <span class="text-sm font-medium text-gray-800 truncate">${escapeHtml(c.name)}</span>
+                            <span class="text-xs text-gray-400 flex-shrink-0 ml-2">${c.last_time_str || ''}</span>
+                        </div>
+                        <p class="text-xs text-gray-500 truncate mt-0.5">${c.id}</p>
+                    </div>
+                </a>
+            `).join('');
+        }
+
+        // 搜索
+        async function doSearch() {
+            const q = document.getElementById('searchInput').value.trim();
+            if (!q) return;
+            
+            try {
+                const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+                const json = await res.json();
+                
+                if (json.success) {
+                    showSearchResults(q, json.data);
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // 显示搜索结果
+        function showSearchResults(query, results) {
+            document.getElementById('welcomeView').classList.add('hidden');
+            document.getElementById('searchView').classList.remove('hidden');
+            document.getElementById('searchQuery').textContent = `"${query}" - ${results.length} 条结果`;
+            
+            const container = document.getElementById('searchResults');
+            
+            if (results.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-12 text-gray-400">
+                        <p>未找到相关消息</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            container.innerHTML = results.map(r => `
+                <a href="/chat/${r.message.peer_id}?type=${r.message.type}" 
+                   class="block bg-white rounded-lg p-4 hover:shadow-md transition-shadow border border-gray-100">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="font-medium text-gray-800">${escapeHtml(r.message.sender_name || '未知')}</span>
+                        <span class="text-xs text-gray-400">${r.message.full_time_str}</span>
+                    </div>
+                    <p class="text-sm text-gray-600">${escapeHtml(r.highlight || r.message.content)}</p>
+                    <p class="text-xs text-gray-400 mt-2">
+                        ${r.message.type === 'group' ? '群聊' : '私聊'} · ${r.message.peer_id}
+                    </p>
+                </a>
+            `).join('');
+        }
+
+        // 关闭搜索
+        function closeSearch() {
+            document.getElementById('searchView').classList.add('hidden');
+            document.getElementById('welcomeView').classList.remove('hidden');
+            document.getElementById('searchInput').value = '';
+        }
+
+        // 显示错误
+        function showError(msg) {
+            document.getElementById('loadingContacts').classList.add('hidden');
+            document.getElementById('emptyContacts').classList.remove('hidden');
+            document.getElementById('emptyContacts').classList.add('flex');
+            document.getElementById('emptyContacts').querySelector('p').textContent = msg;
+        }
+
+        // HTML 转义
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>

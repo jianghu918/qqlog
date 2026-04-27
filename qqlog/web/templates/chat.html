@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>聊天记录 - QQLog</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#12B7F5',
+                        'primary-dark': '#0099D8',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: #f1f1f1; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 3px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #a1a1a1; }
+    </style>
+</head>
+<body class="bg-gray-50 h-screen flex flex-col overflow-hidden">
+    <!-- 顶部导航 -->
+    <header class="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between flex-shrink-0">
+        <div class="flex items-center space-x-3">
+            <a href="/" class="p-1 -ml-1 text-gray-500 hover:text-gray-700 rounded">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+                </svg>
+            </a>
+            <div id="contactAvatar" class="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-primary-dark flex items-center justify-center text-white text-sm font-medium"></div>
+            <h1 id="contactName" class="text-lg font-medium text-gray-800"></h1>
+        </div>
+        <div class="flex items-center space-x-3">
+            <!-- 日期筛选 -->
+            <input type="date" id="filterDate" class="px-3 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary">
+            <!-- 搜索 -->
+            <input type="text" id="searchInput" placeholder="搜索..." 
+                class="w-48 px-3 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary">
+            <!-- 导出 -->
+            <button onclick="exportChat()" class="px-3 py-1.5 text-sm text-primary hover:bg-primary hover:text-white rounded-lg transition-colors border border-primary">
+                导出
+            </button>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <div class="flex flex-1 overflow-hidden">
+        <!-- 消息列表 -->
+        <main class="flex-1 flex flex-col overflow-hidden">
+            <!-- 消息区域 -->
+            <div id="messageArea" class="flex-1 overflow-y-auto scrollbar-thin p-6">
+                <!-- 加载中 -->
+                <div id="loadingMessages" class="flex items-center justify-center py-8">
+                    <div class="animate-spin rounded-full h-6 w-6 border-b-2 border-primary"></div>
+                </div>
+                
+                <!-- 消息列表 -->
+                <div id="messages" class="hidden space-y-4"></div>
+                
+                <!-- 加载更多 -->
+                <div id="loadMore" class="hidden text-center py-4">
+                    <button onclick="loadMoreMessages()" class="text-primary hover:underline text-sm">加载更多</button>
+                </div>
+            </div>
+            
+            <!-- 底部工具栏 -->
+            <div class="bg-white border-t border-gray-200 px-6 py-3 flex items-center justify-between">
+                <div class="flex items-center space-x-4 text-sm text-gray-500">
+                    <span id="messageCount">0 条消息</span>
+                    <span id="dateRange"></span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button onclick="scrollToBottom()" class="px-3 py-1 text-sm text-gray-500 hover:text-gray-700">
+                        滚动到底部
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <!-- 右侧信息面板（群聊时显示） -->
+        <aside id="groupPanel" class="hidden w-72 bg-white border-l border-gray-200 flex-col flex-shrink-0">
+            <div class="p-4 border-b border-gray-200">
+                <h3 class="font-medium text-gray-800">群成员</h3>
+                <p id="memberCount" class="text-sm text-gray-500 mt-1"></p>
+            </div>
+            <div id="memberList" class="flex-1 overflow-y-auto scrollbar-thin p-2"></div>
+        </aside>
+    </div>
+
+    <script>
+        const peerId = "{{ peer_id }}";
+        const chatType = "{{ chat_type }}";
+        let currentPage = 1;
+        let totalPages = 1;
+        let contactName = "";
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            loadMessages();
+            
+            if (chatType === 'group') {
+                loadMembers();
+                document.getElementById('groupPanel').classList.remove('hidden');
+                document.getElementById('groupPanel').classList.add('flex');
+            }
+            
+            // 搜索
+            document.getElementById('searchInput').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') searchInChat();
+            });
+            
+            // 日期筛选
+            document.getElementById('filterDate').addEventListener('change', (e) => {
+                filterByDate(e.target.value);
+            });
+        });
+
+        // 加载消息
+        async function loadMessages(page = 1) {
+            try {
+                const res = await fetch(`/api/messages/${peerId}?type=${chatType}&page=${page}&page_size=50`);
+                const json = await res.json();
+                
+                if (json.success) {
+                    contactName = json.data.contact.name;
+                    document.getElementById('contactName').textContent = contactName;
+                    document.getElementById('contactAvatar').textContent = contactName.charAt(0).toUpperCase();
+                    
+                    renderMessages(json.data.messages, page === 1);
+                    
+                    currentPage = json.data.page;
+                    totalPages = json.data.total_pages;
+                    
+                    document.getElementById('messageCount').textContent = `${json.data.total} 条消息`;
+                    
+                    if (page === 1 && json.data.messages.length > 0) {
+                        // 滚动到底部
+                        setTimeout(() => scrollToBottom(), 100);
+                        
+                        // 显示日期范围
+                        const first = json.data.messages[0];
+                        const last = json.data.messages[json.data.messages.length - 1];
+                        document.getElementById('dateRange').textContent = 
+                            `${formatDate(first.timestamp)} ~ ${formatDate(last.timestamp)}`;
+                    }
+                    
+                    // 显示/隐藏加载更多按钮
+                    if (currentPage < totalPages) {
+                        document.getElementById('loadMore').classList.remove('hidden');
+                    } else {
+                        document.getElementById('loadMore').classList.add('hidden');
+                    }
+                }
+            } catch (err) {
+                console.error(err);
+            } finally {
+                document.getElementById('loadingMessages').classList.add('hidden');
+                document.getElementById('messages').classList.remove('hidden');
+            }
+        }
+
+        // 渲染消息
+        function renderMessages(messages, replace = true) {
+            const container = document.getElementById('messages');
+            
+            let html = messages.map(m => {
+                const isSelf = m.is_self;
+                const bubbleClass = isSelf 
+                    ? 'bg-green-100 text-gray-800' 
+                    : 'bg-white text-gray-800 border border-gray-100';
+                const containerClass = isSelf ? 'justify-end' : 'justify-start';
+                const senderHtml = isSelf ? '' : `<span class="text-xs text-gray-500 mb-1 block">${escapeHtml(m.sender_name || '未知')}</span>`;
+                
+                return `
+                    <div class="flex ${containerClass}">
+                        <div class="max-w-md">
+                            ${senderHtml}
+                            <div class="flex items-end space-x-2 ${isSelf ? 'flex-row-reverse space-x-reverse' : ''}">
+                                <div class="px-4 py-2 rounded-2xl ${bubbleClass} shadow-sm">
+                                    <p class="text-sm whitespace-pre-wrap">${escapeHtml(m.content || '[不支持的消息类型]')}</p>
+                                </div>
+                                <span class="text-xs text-gray-400 flex-shrink-0">${m.time_str}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            
+            if (replace) {
+                container.innerHTML = html;
+            } else {
+                container.innerHTML = html + container.innerHTML;
+            }
+        }
+
+        // 加载更多
+        function loadMoreMessages() {
+            if (currentPage < totalPages) {
+                loadMessages(currentPage + 1);
+            }
+        }
+
+        // 加载群成员
+        async function loadMembers() {
+            try {
+                const res = await fetch(`/api/groups/${peerId}/members`);
+                const json = await res.json();
+                
+                if (json.success) {
+                    document.getElementById('memberCount').textContent = `${json.data.length} 人`;
+                    
+                    const container = document.getElementById('memberList');
+                    container.innerHTML = json.data.map(m => `
+                        <div class="flex items-center px-2 py-2 hover:bg-gray-50 rounded-lg">
+                            <div class="w-8 h-8 rounded-full bg-gradient-to-br from-gray-300 to-gray-400 flex items-center justify-center text-white text-xs font-medium">
+                                ${m.display_name.charAt(0).toUpperCase()}
+                            </div>
+                            <div class="ml-2 flex-1 min-w-0">
+                                <p class="text-sm text-gray-800 truncate">${escapeHtml(m.display_name)}</p>
+                            </div>
+                            ${m.role === 'owner' ? '<span class="text-xs text-orange-500">群主</span>' : 
+                              m.role === 'admin' ? '<span class="text-xs text-blue-500">管理</span>' : ''}
+                        </div>
+                    `).join('');
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // 搜索当前聊天
+        async function searchInChat() {
+            const q = document.getElementById('searchInput').value.trim();
+            if (!q) return;
+            
+            // 简单实现：高亮匹配的消息
+            const container = document.getElementById('messages');
+            const regex = new RegExp(`(${escapeRegex(q)})`, 'gi');
+            
+            container.querySelectorAll('p').forEach(p => {
+                if (p.textContent.match(regex)) {
+                    p.innerHTML = p.textContent.replace(regex, '<mark class="bg-yellow-200">$1</mark>');
+                    p.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            });
+        }
+
+        // 日期筛选
+        function filterByDate(dateStr) {
+            if (!dateStr) {
+                loadMessages(1);
+                return;
+            }
+            
+            const date = new Date(dateStr);
+            const startTs = date.getTime();
+            const endTs = startTs + 86400000; // +1天
+            
+            loadMessagesWithFilter(startTs, endTs);
+        }
+
+        // 加载带筛选的消息
+        async function loadMessagesWithFilter(startTs, endTs) {
+            try {
+                const res = await fetch(`/api/messages/${peerId}?type=${chatType}&start_time=${startTs}&end_time=${endTs}`);
+                const json = await res.json();
+                
+                if (json.success) {
+                    renderMessages(json.data.messages, true);
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // 导出聊天记录
+        function exportChat() {
+            const messages = document.getElementById('messages').querySelectorAll('.flex.max-w-md');
+            let text = `聊天记录 - ${contactName}\n导出时间: ${new Date().toLocaleString()}\n\n`;
+            
+            messages.forEach(m => {
+                const sender = m.querySelector('.text-gray-500');
+                const content = m.querySelector('p').textContent;
+                const time = m.querySelector('.text-gray-400');
+                
+                text += `[${time ? time.textContent : ''}] ${sender ? sender.textContent : '我'}\n${content}\n\n`;
+            });
+            
+            const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `chat_${peerId}_${new Date().toISOString().slice(0, 10)}.txt`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        // 滚动到底部
+        function scrollToBottom() {
+            const area = document.getElementById('messageArea');
+            area.scrollTop = area.scrollHeight;
+        }
+
+        // 格式化日期
+        function formatDate(ts) {
+            if (!ts) return '';
+            const d = new Date(ts);
+            return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+        }
+
+        // HTML 转义
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // 正则转义
+        function escapeRegex(str) {
+            return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+    </script>
+</body>
+</html>
