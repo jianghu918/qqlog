@@ -463,3 +463,277 @@ class QQMessageReader:
             pass
         
         return uin
+    
+    def get_all_messages_for_index(self, offset: int = 0, limit: int = 50) -> List[Dict[str, Any]]:
+        """
+        获取所有消息用于向量索引（分页）
+        
+        返回格式适合 VectorStore.add_messages():
+            - id: 消息ID
+            - content: 消息内容
+            - sender_id: 发送者ID
+            - sender_name: 发送者名称
+            - timestamp: 时间戳
+            - time_str: 时间字符串
+            - contact_id: 联系人/群ID
+            - contact_name: 联系人/群名称
+            - contact_type: private/group
+        """
+        messages = []
+        conn = self._get_msg_conn()
+        cursor = conn.cursor()
+        
+        # 获取群消息
+        try:
+            cursor.execute(f"""
+                SELECT 
+                    [{self.GROUP_MSG_COLUMNS['msg_id']}] as msg_id,
+                    [{self.GROUP_MSG_COLUMNS['group_code']}] as group_code,
+                    [{self.GROUP_MSG_COLUMNS['sender_uin']}] as sender_uin,
+                    [{self.GROUP_MSG_COLUMNS['msg_time']}] as msg_time,
+                    [{self.GROUP_MSG_COLUMNS['sender_card']}] as sender_card,
+                    [{self.GROUP_MSG_COLUMNS['sender_nick']}] as sender_nick,
+                    [{self.GROUP_MSG_COLUMNS['content']}] as content
+                FROM group_msg_table
+                ORDER BY [{self.GROUP_MSG_COLUMNS['msg_time']}] DESC
+                LIMIT ? OFFSET ?
+            """, (limit, offset))
+            
+            for row in cursor.fetchall():
+                msg_id, group_code, sender_uin, timestamp, card, nick, proto = row
+                
+                content = self._extract_text(proto) if proto else ""
+                if not content.strip():
+                    continue
+                
+                sender_name = card if card else nick or str(sender_uin) if sender_uin else "未知"
+                group_name = self.get_group_name(str(group_code)) if group_code else f"群{group_code}"
+                time_str = datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S") if timestamp else ""
+                
+                messages.append({
+                    "id": str(msg_id),
+                    "content": content,
+                    "sender_id": str(sender_uin) if sender_uin else "",
+                    "sender_name": sender_name,
+                    "timestamp": timestamp or 0,
+                    "time_str": time_str,
+                    "contact_id": str(group_code),
+                    "contact_name": group_name,
+                    "contact_type": "group"
+                })
+        except Exception as e:
+            print(f"获取群消息失败: {e}")
+        
+        # 如果群消息不足 limit，补充私聊消息
+        if len(messages) < limit:
+            remaining = limit - len(messages)
+            c2c_offset = max(0, offset - self._get_group_msg_count())
+            
+            try:
+                cursor.execute(f"""
+                    SELECT 
+                        [{self.C2C_MSG_COLUMNS['msg_id']}] as msg_id,
+                        [{self.C2C_MSG_COLUMNS['peer_uin']}] as peer_uin,
+                        [{self.C2C_MSG_COLUMNS['sender_uin']}] as sender_uin,
+                        [{self.C2C_MSG_COLUMNS['msg_time']}] as msg_time,
+                        [{self.C2C_MSG_COLUMNS['sender_nick']}] as sender_nick,
+                        [{self.C2C_MSG_COLUMNS['content']}] as content
+                    FROM c2c_msg_table
+                    ORDER BY [{self.C2C_MSG_COLUMNS['msg_time']}] DESC
+                    LIMIT ? OFFSET ?
+                """, (remaining, c2c_offset))
+                
+                for row in cursor.fetchall():
+                    msg_id, peer_uin, sender_uin, timestamp, nick, proto = row
+                    
+                    content = self._extract_text(proto) if proto else ""
+                    if not content.strip():
+                        continue
+                    
+                    sender_name = nick if nick else str(sender_uin) if sender_uin else "未知"
+                    peer_name = self.get_user_name(str(peer_uin)) if peer_uin else str(peer_uin)
+                    time_str = datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S") if timestamp else ""
+                    
+                    messages.append({
+                        "id": str(msg_id),
+                        "content": content,
+                        "sender_id": str(sender_uin) if sender_uin else "",
+                        "sender_name": sender_name,
+                        "timestamp": timestamp or 0,
+                        "time_str": time_str,
+                        "contact_id": str(peer_uin),
+                        "contact_name": peer_name,
+                        "contact_type": "private"
+                    })
+            except Exception as e:
+                print(f"获取私聊消息失败: {e}")
+        
+        return messages
+    
+    def _get_group_msg_count(self) -> int:
+        """获取群消息总数"""
+        conn = self._get_msg_conn()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("SELECT COUNT(*) FROM group_msg_table")
+            return cursor.fetchone()[0]
+        except:
+            return 0
+    
+    def get_total_msg_count(self) -> int:
+        """获取消息总数"""
+        conn = self._get_msg_conn()
+        cursor = conn.cursor()
+        total = 0
+        
+        try:
+            cursor.execute("SELECT COUNT(*) FROM group_msg_table")
+            total += cursor.fetchone()[0]
+        except:
+            pass
+        
+        try:
+            cursor.execute("SELECT COUNT(*) FROM c2c_msg_table")
+            total += cursor.fetchone()[0]
+        except:
+            pass
+        
+        return total
+    
+    def get_messages_for_ai(
+        self, 
+        peer_ids: List[str], 
+        time_window_days: int = 7,
+        limit: int = 100
+    ) -> List[dict]:
+        """
+        获取指定会话列表和时间窗口的消息，用于AI检索
+        
+        Args:
+            peer_ids: 会话ID列表（群号或QQ号）
+            time_window_days: 时间窗口（天）
+            limit: 每个会话最大消息数
+        
+        Returns:
+            消息列表，每个消息包含: peer_id, peer_name, sender_name, content, timestamp, time_str
+        """
+        from datetime import datetime, timedelta
+        
+        messages = []
+        conn = self._get_msg_conn()
+        cursor = conn.cursor()
+        
+        # 计算时间阈值
+        if time_window_days > 0:
+            time_threshold = int((datetime.now() - timedelta(days=time_window_days)).timestamp())
+        else:
+            time_threshold = 0
+        
+        # 获取群聊名称映射
+        group_names = {}
+        try:
+            group_conn = self._get_group_conn()
+            if group_conn:
+                g_cursor = group_conn.cursor()
+                g_cursor.execute("SELECT [60001], [60007] FROM group_detail_info_ver1")
+                for row in g_cursor.fetchall():
+                    group_names[str(row[0])] = row[1] or f"群{row[0]}"
+        except:
+            pass
+        
+        # 获取联系人名称映射
+        contact_names = {}
+        try:
+            profile_conn = self._get_profile_conn()
+            if profile_conn:
+                p_cursor = profile_conn.cursor()
+                p_cursor.execute("SELECT [1002], [20002], [20009] FROM profile_info_v6")
+                for row in p_cursor.fetchall():
+                    uin, nick, remark = row
+                    contact_names[str(uin)] = remark or nick or str(uin)
+        except:
+            pass
+        
+        # 转换为int列表用于查询
+        peer_ids_int = []
+        for pid in peer_ids:
+            try:
+                peer_ids_int.append(int(pid))
+            except:
+                pass
+        
+        if not peer_ids_int:
+            return messages
+        
+        # 查询群消息
+        try:
+            placeholders = ','.join('?' * len(peer_ids_int))
+            cursor.execute(f"""
+                SELECT 
+                    [{self.GROUP_MSG_COLUMNS['group_code']}] as group_code,
+                    [{self.GROUP_MSG_COLUMNS['sender_uin']}] as sender_uin,
+                    [{self.GROUP_MSG_COLUMNS['msg_time']}] as msg_time,
+                    [{self.GROUP_MSG_COLUMNS['sender_card']}] as sender_card,
+                    [{self.GROUP_MSG_COLUMNS['sender_nick']}] as sender_nick,
+                    [{self.GROUP_MSG_COLUMNS['content']}] as content
+                FROM group_msg_table
+                WHERE [{self.GROUP_MSG_COLUMNS['group_code']}] IN ({placeholders})
+                  AND [{self.GROUP_MSG_COLUMNS['msg_time']}] >= ?
+                ORDER BY [{self.GROUP_MSG_COLUMNS['msg_time']}] DESC
+                LIMIT ?
+            """, peer_ids_int + [time_threshold, limit * len(peer_ids_int)])
+            
+            for row in cursor.fetchall():
+                group_code, sender_uin, timestamp, card, nick, proto = row
+                content = self._extract_text(proto) if proto else ""
+                
+                if content.strip():  # 只保留有内容的消息
+                    messages.append({
+                        "peer_id": str(group_code),
+                        "peer_name": group_names.get(str(group_code), f"群{group_code}"),
+                        "peer_type": "group",
+                        "sender_name": card or nick or str(sender_uin) or "未知",
+                        "content": content,
+                        "timestamp": timestamp,
+                        "time_str": datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M") if timestamp else ""
+                    })
+        except Exception as e:
+            print(f"获取群消息失败: {e}")
+        
+        # 查询私聊消息
+        try:
+            cursor.execute(f"""
+                SELECT 
+                    [{self.C2C_MSG_COLUMNS['peer_uin']}] as peer_uin,
+                    [{self.C2C_MSG_COLUMNS['sender_uin']}] as sender_uin,
+                    [{self.C2C_MSG_COLUMNS['msg_time']}] as msg_time,
+                    [{self.C2C_MSG_COLUMNS['sender_nick']}] as sender_nick,
+                    [{self.C2C_MSG_COLUMNS['content']}] as content
+                FROM c2c_msg_table
+                WHERE [{self.C2C_MSG_COLUMNS['peer_uin']}] IN ({placeholders})
+                  AND [{self.C2C_MSG_COLUMNS['msg_time']}] >= ?
+                ORDER BY [{self.C2C_MSG_COLUMNS['msg_time']}] DESC
+                LIMIT ?
+            """, peer_ids_int + [time_threshold, limit * len(peer_ids_int)])
+            
+            for row in cursor.fetchall():
+                peer_uin, sender_uin, timestamp, nick, proto = row
+                content = self._extract_text(proto) if proto else ""
+                
+                if content.strip():
+                    messages.append({
+                        "peer_id": str(peer_uin),
+                        "peer_name": contact_names.get(str(peer_uin), str(peer_uin)),
+                        "peer_type": "private",
+                        "sender_name": nick or str(sender_uin) or "未知",
+                        "content": content,
+                        "timestamp": timestamp,
+                        "time_str": datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M") if timestamp else ""
+                    })
+        except Exception as e:
+            print(f"获取私聊消息失败: {e}")
+        
+        # 按时间排序
+        messages.sort(key=lambda x: x["timestamp"], reverse=True)
+        
+        return messages[:limit * len(peer_ids_int)]

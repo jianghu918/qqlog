@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 对话 - QQLog</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github-dark.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#12B7F5',
+                        'primary-dark': '#0099D8',
+                        sidebar: '#1a1a2e',
+                        'sidebar-hover': '#252540',
+                        'chat-bg': '#0f0f1a',
+                        'user-msg': '#1e1e32',
+                        'ai-msg': '#16162a',
+                        'panel-bg': '#12121f',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .scrollbar-thin::-webkit-scrollbar { width: 6px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #3a3a5c; border-radius: 3px; }
+        .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #4a4a6c; }
+        
+        .message-content pre { margin: 1rem 0; border-radius: 8px; overflow: hidden; }
+        .message-content pre code { display: block; padding: 1rem; font-size: 0.875rem; }
+        .message-content code:not(pre code) { 
+            background: rgba(255,255,255,0.1); 
+            padding: 0.2rem 0.4rem; 
+            border-radius: 4px; 
+            font-size: 0.875rem;
+        }
+        .message-content p { margin: 0.5rem 0; }
+        .message-content ul, .message-content ol { margin: 0.5rem 0; padding-left: 1.5rem; }
+        .message-content li { margin: 0.25rem 0; }
+        
+        textarea { 
+            resize: none;
+            field-sizing: content;
+            min-height: 24px;
+            max-height: 200px;
+        }
+        
+        @keyframes blink {
+            0%, 50% { opacity: 1; }
+            51%, 100% { opacity: 0; }
+        }
+        .typing-cursor::after {
+            content: '▋';
+            animation: blink 1s infinite;
+            color: #12B7F5;
+        }
+        
+        .chat-select {
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        
+        .chat-select::-webkit-scrollbar { width: 4px; }
+        .chat-select::-webkit-scrollbar-thumb { background: #3a3a5c; border-radius: 2px; }
+        
+        .tag-item {
+            display: inline-flex;
+            align-items: center;
+            background: rgba(18, 183, 245, 0.2);
+            border: 1px solid rgba(18, 183, 245, 0.3);
+            border-radius: 4px;
+            padding: 2px 8px;
+            margin: 2px;
+            font-size: 12px;
+        }
+        
+        .tag-item button {
+            margin-left: 4px;
+            opacity: 0.6;
+        }
+        
+        .tag-item button:hover {
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-chat-bg text-gray-100 h-screen flex overflow-hidden">
+    
+    <!-- 左侧边栏 -->
+    <aside id="sidebar" class="w-64 bg-sidebar flex flex-col border-r border-gray-800 transition-all duration-300">
+        <!-- Logo区域 -->
+        <div class="p-4 border-b border-gray-800">
+            <a href="/" class="flex items-center space-x-2">
+                <svg class="w-8 h-8 text-primary" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                </svg>
+                <span class="font-bold text-lg">QQLog AI</span>
+            </a>
+        </div>
+        
+        <!-- 新建对话按钮 -->
+        <div class="p-3">
+            <button onclick="newChat()" 
+                class="w-full flex items-center justify-center space-x-2 px-4 py-3 bg-primary hover:bg-primary-dark rounded-lg transition-colors">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                </svg>
+                <span>新建对话</span>
+            </button>
+        </div>
+        
+        <!-- 搜索框 -->
+        <div class="px-3 pb-3">
+            <div class="relative">
+                <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                </svg>
+                <input type="text" id="searchInput" placeholder="搜索对话..."
+                    class="w-full pl-10 pr-4 py-2 bg-sidebar-hover border border-gray-700 rounded-lg text-sm focus:outline-none focus:border-primary"
+                    oninput="filterChats(this.value)">
+            </div>
+        </div>
+        
+        <!-- 历史对话列表 -->
+        <div class="flex-1 overflow-y-auto scrollbar-thin px-3 space-y-1" id="chatHistory">
+            <!-- 动态填充 -->
+        </div>
+        
+        <!-- 底部设置区 -->
+        <div class="p-3 border-t border-gray-800">
+            <a href="/manager" class="flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-sidebar-hover transition-colors">
+                <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                </svg>
+                <span class="text-sm text-gray-300">配置管理</span>
+            </a>
+            <a href="/settings" class="flex items-center space-x-3 px-3 py-2 rounded-lg hover:bg-sidebar-hover transition-colors">
+                <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path>
+                </svg>
+                <span class="text-sm text-gray-300">设置</span>
+            </a>
+        </div>
+    </aside>
+    
+    <!-- 移动端侧边栏切换按钮 -->
+    <button id="sidebarToggle" onclick="toggleSidebar()" 
+        class="fixed top-4 left-4 z-50 lg:hidden p-2 bg-sidebar rounded-lg border border-gray-700">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+        </svg>
+    </button>
+    
+    <!-- 主内容区 -->
+    <main class="flex-1 flex flex-col min-w-0">
+        <!-- 顶部栏 -->
+        <header class="h-14 border-b border-gray-800 flex items-center justify-between px-4 bg-sidebar/50 backdrop-blur">
+            <div class="flex items-center space-x-4">
+                <h1 id="chatTitle" class="font-medium text-gray-200">新对话</h1>
+            </div>
+            <div class="flex items-center space-x-2">
+                <!-- 模型选择 -->
+                <select id="modelSelect" class="bg-sidebar-hover border border-gray-700 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-primary">
+                    <option value="glm-5.1">GLM-5.1</option>
+                    <option value="glm-4">GLM-4</option>
+                    <option value="glm-4-flash">GLM-4-Flash</option>
+                </select>
+                
+                <!-- 功能按钮 -->
+                <button onclick="clearChat()" class="p-2 hover:bg-sidebar-hover rounded-lg transition-colors" title="清空对话">
+                    <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                    </svg>
+                </button>
+                <button onclick="exportChat()" class="p-2 hover:bg-sidebar-hover rounded-lg transition-colors" title="导出对话">
+                    <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                    </svg>
+                </button>
+                <!-- 切换右侧面板 -->
+                <button onclick="toggleRightPanel()" class="p-2 hover:bg-sidebar-hover rounded-lg transition-colors" title="检索配置">
+                    <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path>
+                    </svg>
+                </button>
+            </div>
+        </header>
+        
+        <!-- 对话消息区域 -->
+        <div id="chatMessages" class="flex-1 overflow-y-auto scrollbar-thin">
+            <!-- 欢迎界面 -->
+            <div id="welcomeScreen" class="h-full flex flex-col items-center justify-center p-8">
+                <div class="w-16 h-16 bg-primary/20 rounded-2xl flex items-center justify-center mb-6">
+                    <svg class="w-8 h-8 text-primary" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                    </svg>
+                </div>
+                <h2 class="text-2xl font-semibold text-gray-200 mb-2">有什么可以帮助您的？</h2>
+                <p class="text-gray-400 mb-8 text-center max-w-md">
+                    基于 QQ 聊天记录的智能问答助手，可以帮您搜索消息、分析对话、提取关键信息。
+                </p>
+                <div class="grid grid-cols-2 gap-3 max-w-2xl">
+                    <button onclick="sendSuggestion('帮我搜索最近一周提到\"会议\"的消息')"
+                        class="p-4 bg-sidebar-hover hover:bg-gray-700/50 rounded-xl text-left transition-colors border border-gray-700">
+                        <div class="font-medium mb-1">搜索消息</div>
+                        <div class="text-sm text-gray-400">帮我搜索最近一周提到"会议"的消息</div>
+                    </button>
+                    <button onclick="sendSuggestion('分析我和张三的聊天记录，总结主要话题')"
+                        class="p-4 bg-sidebar-hover hover:bg-gray-700/50 rounded-xl text-left transition-colors border border-gray-700">
+                        <div class="font-medium mb-1">分析对话</div>
+                        <div class="text-sm text-gray-400">分析我和张三的聊天记录，总结主要话题</div>
+                    </button>
+                    <button onclick="sendSuggestion('列出所有群聊中最近讨论的重要事项')"
+                        class="p-4 bg-sidebar-hover hover:bg-gray-700/50 rounded-xl text-left transition-colors border border-gray-700">
+                        <div class="font-medium mb-1">提取信息</div>
+                        <div class="text-sm text-gray-400">列出所有群聊中最近讨论的重要事项</div>
+                    </button>
+                    <button onclick="sendSuggestion('统计我最近一个月的聊天活跃度')"
+                        class="p-4 bg-sidebar-hover hover:bg-gray-700/50 rounded-xl text-left transition-colors border border-gray-700">
+                        <div class="font-medium mb-1">统计分析</div>
+                        <div class="text-sm text-gray-400">统计我最近一个月的聊天活跃度</div>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- 消息列表 -->
+            <div id="messageList" class="hidden max-w-4xl mx-auto py-6 px-4 space-y-6">
+                <!-- 动态填充 -->
+            </div>
+        </div>
+        
+        <!-- 底部输入区域 -->
+        <div class="p-4 border-t border-gray-800 bg-chat-bg">
+            <div class="max-w-4xl mx-auto">
+                <div class="relative bg-sidebar-hover rounded-2xl border border-gray-700 focus-within:border-primary transition-colors">
+                    <!-- 附加功能按钮 -->
+                    <div class="absolute left-3 top-3 flex items-center space-x-2">
+                        <button class="p-1.5 hover:bg-gray-700 rounded-lg transition-colors" title="上传文件">
+                            <svg class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path>
+                            </svg>
+                        </button>
+                    </div>
+                    
+                    <!-- 输入框 -->
+                    <textarea id="inputArea" 
+                        placeholder="输入消息... (Shift+Enter 换行，Enter 发送)"
+                        class="w-full pl-14 pr-14 py-3 bg-transparent text-gray-100 placeholder-gray-500 focus:outline-none text-sm leading-relaxed"
+                        rows="1"
+                        onkeydown="handleKeyDown(event)"
+                        oninput="autoResize(this)"></textarea>
+                    
+                    <!-- 发送按钮 -->
+                    <div class="absolute right-3 top-3 flex items-center space-x-2">
+                        <button id="sendBtn" onclick="sendMessage()" 
+                            class="p-1.5 bg-primary hover:bg-primary-dark disabled:bg-gray-600 disabled:cursor-not-allowed rounded-lg transition-colors"
+                            disabled>
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- 底部提示 -->
+                <div class="flex items-center justify-center mt-2 text-xs text-gray-500">
+                    <span>AI 可能会产生错误信息，请核实重要内容</span>
+                </div>
+            </div>
+        </div>
+    </main>
+    
+    <!-- 右侧配置面板 -->
+    <aside id="rightPanel" class="w-80 bg-panel-bg border-l border-gray-800 flex flex-col transition-all duration-300">
+        <div class="p-4 border-b border-gray-800">
+            <h2 class="font-semibold text-gray-200">检索配置</h2>
+        </div>
+        
+        <div class="flex-1 overflow-y-auto scrollbar-thin p-4 space-y-6">
+            <!-- 时间窗口 -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">
+                    <svg class="w-4 h-4 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    时间窗口
+                </label>
+                <select id="timeWindow" class="w-full bg-sidebar-hover border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-primary">
+                    <option value="1">最近 1 天</option>
+                    <option value="3">最近 3 天</option>
+                    <option value="7" selected>最近 7 天</option>
+                    <option value="14">最近 14 天</option>
+                    <option value="30">最近 30 天</option>
+                    <option value="90">最近 90 天</option>
+                    <option value="0">全部时间</option>
+                </select>
+            </div>
+            
+            <!-- 检索 TopN -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">
+                    <svg class="w-4 h-4 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
+                    </svg>
+                    检索 TopN
+                </label>
+                <div class="flex items-center space-x-2">
+                    <input type="range" id="topNRange" min="5" max="100" value="20" 
+                        class="flex-1 accent-primary" oninput="updateTopN(this.value)">
+                    <input type="number" id="topN" value="20" min="5" max="100"
+                        class="w-16 bg-sidebar-hover border border-gray-700 rounded-lg px-2 py-1 text-sm text-center focus:outline-none focus:border-primary">
+                </div>
+            </div>
+            
+            <!-- 数据来源 - 会话列表 -->
+            <div>
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-sm font-medium text-gray-300">
+                        <svg class="w-4 h-4 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+                        </svg>
+                        数据来源
+                    </label>
+                    <div class="flex items-center space-x-2 text-xs">
+                        <button onclick="selectAllChats()" class="text-primary hover:underline">全选</button>
+                        <span class="text-gray-600">|</span>
+                        <button onclick="deselectAllChats()" class="text-gray-400 hover:text-gray-300">清空</button>
+                    </div>
+                </div>
+                
+                <!-- 搜索框 -->
+                <div class="relative mb-2">
+                    <svg class="w-4 h-4 absolute left-2 top-1/2 -translate-y-1/2 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                    </svg>
+                    <input type="text" id="chatFilterInput" placeholder="搜索会话..."
+                        class="w-full pl-8 pr-3 py-1.5 bg-sidebar-hover border border-gray-700 rounded-lg text-sm focus:outline-none focus:border-primary"
+                        oninput="filterChatList(this.value)">
+                </div>
+                
+                <!-- 会话列表 -->
+                <div id="chatSourceList" class="bg-sidebar-hover rounded-lg border border-gray-700 max-h-60 overflow-y-auto scrollbar-thin">
+                    <div class="p-2 text-center text-gray-500 text-sm">
+                        加载中...
+                    </div>
+                </div>
+                
+                <!-- 已选统计 -->
+                <div id="selectedCount" class="mt-2 text-xs text-gray-400">
+                    已选择 0 个会话
+                </div>
+            </div>
+            
+            <!-- 相似度阈值 -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">
+                    <svg class="w-4 h-4 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                    </svg>
+                    相似度阈值
+                </label>
+                <div class="flex items-center space-x-2">
+                    <input type="range" id="thresholdRange" min="0" max="100" value="55" 
+                        class="flex-1 accent-primary" oninput="updateThreshold(this.value)">
+                    <span id="thresholdValue" class="text-sm text-gray-300 w-12 text-right">0.55</span>
+                </div>
+            </div>
+            
+            <!-- 当前配置摘要 -->
+            <div class="bg-sidebar-hover rounded-lg p-3 border border-gray-700">
+                <div class="text-xs text-gray-400 mb-2">当前检索范围</div>
+                <div id="configSummary" class="text-sm text-gray-300 space-y-1">
+                    <div>时间: <span class="text-primary">最近 7 天</span></div>
+                    <div>来源: <span class="text-primary">群聊 + 私聊</span></div>
+                    <div>会话: <span class="text-primary">全部</span></div>
+                    <div>TopN: <span class="text-primary">20</span></div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 底部操作按钮 -->
+        <div class="p-4 border-t border-gray-800 space-y-2">
+            <button onclick="applyConfig()" class="w-full py-2 bg-primary hover:bg-primary-dark rounded-lg text-sm font-medium transition-colors">
+                应用配置
+            </button>
+            <button onclick="resetConfig()" class="w-full py-2 bg-sidebar-hover hover:bg-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
+                重置默认
+            </button>
+        </div>
+    </aside>
+    
+    <!-- 提示消息 -->
+    <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 hidden z-50">
+        <div class="px-4 py-2 rounded-lg shadow-lg text-sm bg-gray-800 text-white"></div>
+    </div>
+
+    <script>
+        // 状态
+        let conversations = [];
+        let currentConversation = null;
+        let messages = [];
+        let isGenerating = false;
+        
+        // 检索配置
+        let searchConfig = {
+            timeWindow: 7,
+            topN: 20,
+            selectedChatIds: [],  // 选中的会话ID列表
+            threshold: 0.55
+        };
+        
+        // 可用会话列表
+        let availableChats = [];
+        let chatListFilter = '';
+        
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            loadConversations();
+            loadAvailableChats();
+            setupInputListener();
+            
+            // 配置 marked
+            marked.setOptions({
+                highlight: function(code, lang) {
+                    if (lang && hljs.getLanguage(lang)) {
+                        return hljs.highlight(code, { language: lang }).value;
+                    }
+                    return hljs.highlightAuto(code).value;
+                },
+                breaks: true
+            });
+        });
+        
+        // 加载可用会话列表
+        async function loadAvailableChats() {
+            try {
+                const response = await fetch('/api/contacts?format=grouped');
+                if (response.ok) {
+                    const data = await response.json();
+                    availableChats = [];
+                    
+                    // 添加群聊
+                    if (data.groups) {
+                        data.groups.forEach(g => {
+                            availableChats.push({
+                                peer_id: g.peer_id,
+                                name: g.name || g.peer_id,
+                                type: 'group'
+                            });
+                        });
+                    }
+                    
+                    // 添加私聊
+                    if (data.private) {
+                        data.private.forEach(p => {
+                            availableChats.push({
+                                peer_id: p.peer_id,
+                                name: p.name || p.remark || p.peer_id,
+                                type: 'private'
+                            });
+                        });
+                    }
+                    
+                    // 默认全选
+                    searchConfig.selectedChatIds = availableChats.map(c => c.peer_id);
+                    
+                    // 渲染列表
+                    renderChatSourceList();
+                }
+            } catch (e) {
+                console.log('加载会话列表失败:', e);
+                document.getElementById('chatSourceList').innerHTML = 
+                    '<div class="p-2 text-center text-red-400 text-sm">加载失败</div>';
+            }
+        }
+        
+        // 渲染会话来源列表
+        function renderChatSourceList() {
+            const container = document.getElementById('chatSourceList');
+            
+            // 过滤
+            let filtered = availableChats;
+            if (chatListFilter) {
+                filtered = availableChats.filter(c => 
+                    c.name.toLowerCase().includes(chatListFilter.toLowerCase()) ||
+                    c.peer_id.includes(chatListFilter)
+                );
+            }
+            
+            if (filtered.length === 0) {
+                container.innerHTML = '<div class="p-2 text-center text-gray-500 text-sm">无匹配会话</div>';
+                return;
+            }
+            
+            // 分组显示
+            const groups = filtered.filter(c => c.type === 'group');
+            const privates = filtered.filter(c => c.type === 'private');
+            
+            let html = '';
+            
+            // 群聊部分
+            if (groups.length > 0) {
+                html += `<div class="px-2 py-1 text-xs text-gray-500 bg-gray-800/50 sticky top-0">群聊 (${groups.length})</div>`;
+                groups.forEach(c => {
+                    const checked = searchConfig.selectedChatIds.includes(c.peer_id);
+                    html += `
+                        <label class="flex items-center px-2 py-1.5 hover:bg-gray-700/50 cursor-pointer">
+                            <input type="checkbox" 
+                                   class="chat-checkbox rounded border-gray-600 text-primary focus:ring-primary mr-2"
+                                   data-peer-id="${c.peer_id}"
+                                   ${checked ? 'checked' : ''}
+                                   onchange="toggleChatSelection('${c.peer_id}')">
+                            <span class="text-sm text-gray-300 truncate flex-1">${escapeHtml(c.name)}</span>
+                            <span class="text-xs text-gray-500">${c.peer_id}</span>
+                        </label>
+                    `;
+                });
+            }
+            
+            // 私聊部分
+            if (privates.length > 0) {
+                html += `<div class="px-2 py-1 text-xs text-gray-500 bg-gray-800/50 sticky top-0 mt-1">私聊 (${privates.length})</div>`;
+                privates.forEach(c => {
+                    const checked = searchConfig.selectedChatIds.includes(c.peer_id);
+                    html += `
+                        <label class="flex items-center px-2 py-1.5 hover:bg-gray-700/50 cursor-pointer">
+                            <input type="checkbox" 
+                                   class="chat-checkbox rounded border-gray-600 text-primary focus:ring-primary mr-2"
+                                   data-peer-id="${c.peer_id}"
+                                   ${checked ? 'checked' : ''}
+                                   onchange="toggleChatSelection('${c.peer_id}')">
+                            <span class="text-sm text-gray-300 truncate flex-1">${escapeHtml(c.name)}</span>
+                            <span class="text-xs text-gray-500">${c.peer_id}</span>
+                        </label>
+                    `;
+                });
+            }
+            
+            container.innerHTML = html;
+            updateSelectedCount();
+        }
+        
+        // 切换单个会话选择
+        function toggleChatSelection(peerId) {
+            const idx = searchConfig.selectedChatIds.indexOf(peerId);
+            if (idx === -1) {
+                searchConfig.selectedChatIds.push(peerId);
+            } else {
+                searchConfig.selectedChatIds.splice(idx, 1);
+            }
+            updateSelectedCount();
+            updateConfigSummary();
+        }
+        
+        // 全选
+        function selectAllChats() {
+            let filtered = availableChats;
+            if (chatListFilter) {
+                filtered = availableChats.filter(c => 
+                    c.name.toLowerCase().includes(chatListFilter.toLowerCase()) ||
+                    c.peer_id.includes(chatListFilter)
+                );
+            }
+            filtered.forEach(c => {
+                if (!searchConfig.selectedChatIds.includes(c.peer_id)) {
+                    searchConfig.selectedChatIds.push(c.peer_id);
+                }
+            });
+            renderChatSourceList();
+            updateConfigSummary();
+            showToast('已全选');
+        }
+        
+        // 清空选择
+        function deselectAllChats() {
+            let filtered = availableChats;
+            if (chatListFilter) {
+                filtered = availableChats.filter(c => 
+                    c.name.toLowerCase().includes(chatListFilter.toLowerCase()) ||
+                    c.peer_id.includes(chatListFilter)
+                );
+            }
+            filtered.forEach(c => {
+                const idx = searchConfig.selectedChatIds.indexOf(c.peer_id);
+                if (idx !== -1) {
+                    searchConfig.selectedChatIds.splice(idx, 1);
+                }
+            });
+            renderChatSourceList();
+            updateConfigSummary();
+            showToast('已清空');
+        }
+        
+        // 过滤会话列表
+        function filterChatList(query) {
+            chatListFilter = query;
+            renderChatSourceList();
+        }
+        
+        // 更新已选统计
+        function updateSelectedCount() {
+            const total = availableChats.length;
+            const selected = searchConfig.selectedChatIds.length;
+            document.getElementById('selectedCount').textContent = 
+                `已选择 ${selected} / ${total} 个会话`;
+        }
+        
+        // 更新 TopN
+        function updateTopN(value) {
+            document.getElementById('topN').value = value;
+            document.getElementById('topNRange').value = value;
+            searchConfig.topN = parseInt(value);
+            updateConfigSummary();
+        }
+        
+        // 更新相似度阈值
+        function updateThreshold(value) {
+            const threshold = (parseInt(value) / 100).toFixed(2);
+            document.getElementById('thresholdValue').textContent = threshold;
+            searchConfig.threshold = parseFloat(threshold);
+        }
+        
+        // 更新配置摘要
+        function updateConfigSummary() {
+            const timeWindow = document.getElementById('timeWindow');
+            const timeText = timeWindow.options[timeWindow.selectedIndex].text;
+            
+            const groupCount = availableChats.filter(c => 
+                c.type === 'group' && searchConfig.selectedChatIds.includes(c.peer_id)
+            ).length;
+            const privateCount = availableChats.filter(c => 
+                c.type === 'private' && searchConfig.selectedChatIds.includes(c.peer_id)
+            ).length;
+            
+            let sourceText = [];
+            if (groupCount > 0) sourceText.push(`群聊${groupCount}个`);
+            if (privateCount > 0) sourceText.push(`私聊${privateCount}个`);
+            if (sourceText.length === 0) sourceText = ['无'];
+            
+            document.getElementById('configSummary').innerHTML = `
+                <div>时间: <span class="text-primary">${timeText}</span></div>
+                <div>来源: <span class="text-primary">${sourceText.join(' + ')}</span></div>
+                <div>会话: <span class="text-primary">${searchConfig.selectedChatIds.length} 个</span></div>
+                <div>TopN: <span class="text-primary">${searchConfig.topN}</span></div>
+            `;
+        }
+        
+        // 应用配置
+        function applyConfig() {
+            searchConfig.timeWindow = parseInt(document.getElementById('timeWindow').value);
+            updateConfigSummary();
+            showToast('配置已应用');
+        }
+        
+        // 重置配置
+        function resetConfig() {
+            document.getElementById('timeWindow').value = '7';
+            document.getElementById('topN').value = '20';
+            document.getElementById('topNRange').value = '20';
+            document.getElementById('thresholdRange').value = '55';
+            document.getElementById('thresholdValue').textContent = '0.55';
+            
+            searchConfig = {
+                timeWindow: 7,
+                topN: 20,
+                selectedChatIds: availableChats.map(c => c.peer_id),
+                threshold: 0.55
+            };
+            
+            renderChatSourceList();
+            updateConfigSummary();
+            showToast('已重置为默认配置');
+        }
+        
+        // 切换右侧面板
+        function toggleRightPanel() {
+            const panel = document.getElementById('rightPanel');
+            panel.classList.toggle('hidden');
+        }
+        
+        // 设置输入监听
+        function setupInputListener() {
+            const input = document.getElementById('inputArea');
+            input.addEventListener('input', () => {
+                document.getElementById('sendBtn').disabled = !input.value.trim();
+            });
+            
+            // 监听配置变化
+            document.getElementById('timeWindow').addEventListener('change', updateConfigSummary);
+            document.getElementById('sourceGroup').addEventListener('change', updateConfigSummary);
+            document.getElementById('sourcePrivate').addEventListener('change', updateConfigSummary);
+            document.getElementById('topN').addEventListener('input', (e) => {
+                updateTopN(e.target.value);
+            });
+        }
+        
+        // 自动调整高度
+        function autoResize(el) {
+            el.style.height = 'auto';
+            el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+        }
+        
+        // 处理键盘事件
+        function handleKeyDown(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        }
+        
+        // 加载对话历史
+        async function loadConversations() {
+            try {
+                const resp = await fetch('/api/ai/conversations');
+                const data = await resp.json();
+                if (data.success) {
+                    conversations = data.data.map(c => ({
+                        id: c.id,
+                        title: c.title || '新对话',
+                        time: c.updated_at ? new Date(c.updated_at).toLocaleString('zh-CN', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'}) : '',
+                        msg_count: c.msg_count || 0
+                    }));
+                    renderChatHistory();
+                }
+            } catch (e) {
+                console.error('加载对话列表失败:', e);
+                conversations = [];
+                renderChatHistory();
+            }
+        }
+        
+        // 渲染对话历史
+        function renderChatHistory() {
+            const container = document.getElementById('chatHistory');
+            
+            if (conversations.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center text-gray-500 text-sm py-8">
+                        暂无对话记录
+                    </div>
+                `;
+                return;
+            }
+            
+            container.innerHTML = conversations.map(c => `
+                <div class="group flex items-center justify-between px-3 py-2 rounded-lg hover:bg-sidebar-hover cursor-pointer transition-colors ${currentConversation?.id === c.id ? 'bg-sidebar-hover' : ''}"
+                     onclick="loadConversation('${c.id}')">
+                    <div class="flex-1 min-w-0">
+                        <div class="text-sm truncate">${escapeHtml(c.title || '新对话')}</div>
+                        <div class="text-xs text-gray-500">${c.time || ''}</div>
+                    </div>
+                    <button onclick="event.stopPropagation(); deleteConversation('${c.id}')" 
+                        class="opacity-0 group-hover:opacity-100 p-1 hover:bg-gray-700 rounded transition-all">
+                        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+            `).join('');
+        }
+        
+        // 新建对话
+        function newChat() {
+            currentConversation = null;
+            messages = [];
+            
+            document.getElementById('welcomeScreen').classList.remove('hidden');
+            document.getElementById('messageList').classList.add('hidden');
+            document.getElementById('chatTitle').textContent = '新对话';
+            
+            renderMessages();
+            renderChatHistory();
+        }
+        
+        // 发送建议
+        function sendSuggestion(text) {
+            document.getElementById('inputArea').value = text;
+            sendMessage();
+        }
+        
+        // 发送消息
+        async function sendMessage() {
+            const input = document.getElementById('inputArea');
+            const text = input.value.trim();
+            
+            if (!text || isGenerating) return;
+            
+            // 隐藏欢迎界面
+            document.getElementById('welcomeScreen').classList.add('hidden');
+            document.getElementById('messageList').classList.remove('hidden');
+            
+            // 添加用户消息
+            messages.push({ role: 'user', content: text });
+            renderMessages();
+            
+            // 清空输入
+            input.value = '';
+            document.getElementById('sendBtn').disabled = true;
+            autoResize(input);
+            
+            // 滚动到底部
+            scrollToBottom();
+            
+            // 显示AI正在输入
+            isGenerating = true;
+            messages.push({ role: 'assistant', content: '', isTyping: true });
+            renderMessages();
+            
+            try {
+                // 构建请求参数
+                const requestData = {
+                    message: text,
+                    conversation_id: currentConversation,
+                    model: document.getElementById('modelSelect').value,
+                    config: {
+                        time_window: searchConfig.timeWindow,
+                        top_n: searchConfig.topN,
+                        selected_chat_ids: searchConfig.selectedChatIds,
+                        threshold: searchConfig.threshold
+                    }
+                };
+                
+                // 调用API
+                const response = await fetch('/api/ai/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(requestData)
+                });
+                
+                if (!response.ok) throw new Error('请求失败');
+                
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let aiResponse = '';
+                
+                // 读取流式响应
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    
+                    const chunk = decoder.decode(value);
+                    const lines = chunk.split('\n');
+                    
+                    for (const line of lines) {
+                        if (line.startsWith('data: ')) {
+                            const data = line.slice(6);
+                            if (data === '[DONE]') continue;
+                            
+                            try {
+                                const json = JSON.parse(data);
+                                if (json.content) {
+                                    aiResponse += json.content;
+                                    messages[messages.length - 1].content = aiResponse;
+                                    messages[messages.length - 1].isTyping = false;
+                                    renderMessages();
+                                    scrollToBottom();
+                                }
+                            } catch (e) {
+                                // 忽略解析错误
+                            }
+                        }
+                    }
+                }
+                
+                // 完成
+                messages[messages.length - 1].content = aiResponse;
+                messages[messages.length - 1].isTyping = false;
+                isGenerating = false;
+                
+                // 更新标题
+                if (!currentConversation) {
+                    document.getElementById('chatTitle').textContent = text.slice(0, 30) + (text.length > 30 ? '...' : '');
+                }
+                
+                // 自动保存对话
+                saveCurrentConversation();
+                
+            } catch (error) {
+                messages[messages.length - 1].content = '抱歉，发生了错误：' + error.message;
+                messages[messages.length - 1].isTyping = false;
+                messages[messages.length - 1].isError = true;
+                isGenerating = false;
+                renderMessages();
+            }
+        }
+        
+        // 渲染消息
+        function renderMessages() {
+            const container = document.getElementById('messageList');
+            
+            container.innerHTML = messages.map((m, idx) => {
+                if (m.role === 'user') {
+                    return `
+                        <div class="flex justify-end">
+                            <div class="max-w-[80%] bg-primary/20 rounded-2xl rounded-br-md px-4 py-3">
+                                <div class="text-sm whitespace-pre-wrap">${escapeHtml(m.content)}</div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    const content = m.isTyping 
+                        ? '<span class="typing-cursor"></span>'
+                        : (m.isError 
+                            ? `<span class="text-red-400">${escapeHtml(m.content)}</span>`
+                            : `<div class="message-content text-sm">${marked.parse(m.content)}</div>`);
+                    
+                    return `
+                        <div class="flex">
+                            <div class="w-8 h-8 rounded-lg bg-primary/20 flex items-center justify-center mr-3 flex-shrink-0">
+                                <svg class="w-4 h-4 text-primary" fill="currentColor" viewBox="0 0 24 24">
+                                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+                                </svg>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <div class="bg-ai-msg rounded-2xl rounded-tl-md px-4 py-3">
+                                    ${content}
+                                </div>
+                                ${!m.isTyping && m.content ? `
+                                    <div class="flex items-center space-x-3 mt-2 text-gray-500">
+                                        <button onclick="copyMessage(${idx})" class="hover:text-gray-300 transition-colors text-xs">
+                                            复制
+                                        </button>
+                                        <button onclick="regenerate(${idx})" class="hover:text-gray-300 transition-colors text-xs">
+                                            重新生成
+                                        </button>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        </div>
+                    `;
+                }
+            }).join('');
+            
+            // 高亮代码块
+            container.querySelectorAll('pre code').forEach(block => {
+                hljs.highlightElement(block);
+            });
+        }
+        
+        // 滚动到底部
+        function scrollToBottom() {
+            const container = document.getElementById('chatMessages');
+            container.scrollTop = container.scrollHeight;
+        }
+        
+        // 复制消息
+        function copyMessage(idx) {
+            const content = messages[idx].content;
+            navigator.clipboard.writeText(content);
+            showToast('已复制到剪贴板');
+        }
+        
+        // 重新生成
+        function regenerate(idx) {
+            // 找到对应的用户消息
+            const userMsgIdx = idx - 1;
+            if (userMsgIdx >= 0 && messages[userMsgIdx].role === 'user') {
+                // 删除AI回复
+                messages.splice(idx, 1);
+                // 重新发送
+                const userMsg = messages[userMsgIdx].content;
+                messages.splice(userMsgIdx, 1);
+                document.getElementById('inputArea').value = userMsg;
+                sendMessage();
+            }
+        }
+        
+        // 清空对话
+        function clearChat() {
+            if (!messages.length) return;
+            if (!confirm('确定要清空当前对话吗？')) return;
+            
+            messages = [];
+            document.getElementById('welcomeScreen').classList.remove('hidden');
+            document.getElementById('messageList').classList.add('hidden');
+            renderMessages();
+        }
+        
+        // 导出对话
+        function exportChat() {
+            if (!messages.length) {
+                showToast('暂无对话内容');
+                return;
+            }
+            
+            let text = '# QQLog AI 对话记录\n\n';
+            messages.forEach(m => {
+                text += `## ${m.role === 'user' ? '用户' : 'AI'}\n${m.content}\n\n`;
+            });
+            
+            const blob = new Blob([text], { type: 'text/markdown' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `chat-${new Date().toISOString().slice(0, 10)}.md`;
+            a.click();
+            URL.revokeObjectURL(url);
+            
+            showToast('导出成功');
+        }
+        
+        // 切换侧边栏
+        function toggleSidebar() {
+            const sidebar = document.getElementById('sidebar');
+            sidebar.classList.toggle('-translate-x-full');
+        }
+        
+        // 搜索过滤
+        function filterChats(query) {
+            // TODO: 实现搜索
+        }
+        
+        // 加载对话
+        async function loadConversation(id) {
+            try {
+                const resp = await fetch(`/api/ai/conversations/${id}`);
+                const data = await resp.json();
+                if (data.success) {
+                    currentConversation = id;
+                    messages = data.data.messages || [];
+                    document.getElementById('chatTitle').textContent = data.data.title || '新对话';
+                    document.getElementById('welcomeScreen').classList.add('hidden');
+                    document.getElementById('messageList').classList.remove('hidden');
+                    renderMessages();
+                    renderChatHistory();
+                }
+            } catch (e) {
+                console.error('加载对话失败:', e);
+                showToast('加载对话失败');
+            }
+        }
+        
+        // 删除对话
+        async function deleteConversation(id) {
+            if (!confirm('确定要删除此对话吗？')) return;
+            try {
+                await fetch(`/api/ai/conversations/${id}`, {method: 'DELETE'});
+                conversations = conversations.filter(c => c.id !== id);
+                renderChatHistory();
+                
+                if (currentConversation === id) {
+                    newChat();
+                }
+                showToast('对话已删除');
+            } catch (e) {
+                console.error('删除对话失败:', e);
+                showToast('删除失败');
+            }
+        }
+        
+        // 保存当前对话
+        async function saveCurrentConversation() {
+            if (messages.length === 0) return;
+            
+            const convId = currentConversation || 'conv_' + Date.now();
+            const title = document.getElementById('chatTitle').textContent;
+            
+            try {
+                await fetch('/api/ai/conversations', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        id: convId,
+                        title: title,
+                        messages: messages
+                    })
+                });
+                
+                if (!currentConversation) {
+                    currentConversation = convId;
+                }
+                
+                // 刷新列表
+                loadConversations();
+            } catch (e) {
+                console.error('保存对话失败:', e);
+            }
+        }
+        
+        // 显示提示
+        function showToast(message) {
+            const toast = document.getElementById('toast');
+            toast.querySelector('div').textContent = message;
+            toast.classList.remove('hidden');
+            
+            setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 2000);
+        }
+        
+        // HTML转义
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
